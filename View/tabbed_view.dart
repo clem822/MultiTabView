@@ -109,33 +109,37 @@ class Tab extends StatelessWidget {
   }
 }
 
-class InterTabZone extends StatefulWidget {
+class TabDraggingZone extends StatefulWidget {
   final bool hovered;
+  final Color? hoveringColor;
   final Function() onDragEnter;
   final Function() onDragExit;
   final Function((String, Widget)) onDragAccept;
 
-  const InterTabZone({
+  const TabDraggingZone({
     super.key,
     required this.hovered,
+    this.hoveringColor,
     required this.onDragEnter,
     required this.onDragExit,
     required this.onDragAccept,
   });
 
   @override
-  State<InterTabZone> createState() => _InterTabZoneState();
+  State<TabDraggingZone> createState() => _TabDragZoneZoneState();
 }
 
-class _InterTabZoneState extends State<InterTabZone> {
+class _TabDragZoneZoneState extends State<TabDraggingZone> {
   bool hovered = false;
 
   @override
   Widget build(BuildContext context) {
     return DragTarget<(String, Widget)>(
       onMove: (details) {
-        setState(() => hovered = true);
-        widget.onDragEnter();
+        if (!hovered) {
+          setState(() => hovered = true);
+          widget.onDragEnter();
+        }
       },
       onLeave: (data) {
         setState(() => hovered = false);
@@ -149,7 +153,7 @@ class _InterTabZoneState extends State<InterTabZone> {
         return Container(
           width: 3,
           height: 30,
-          color: (widget.hovered || hovered) ? Colors.black : Colors.transparent,
+          color: (widget.hovered || hovered) ? widget.hoveringColor ?? Colors.black : Colors.transparent,
         );
       },
     );
@@ -157,16 +161,7 @@ class _InterTabZoneState extends State<InterTabZone> {
 }
 
 class TabBar extends StatefulWidget {
-  final TabbedViewModel model;
-  final Function(int index) removeTab;
-  final Function(int index, (String, Widget)) addTab;
-
-  const TabBar({
-    super.key,
-    required this.model,
-    required this.removeTab,
-    required this.addTab,
-  });
+  const TabBar({super.key});
 
   @override
   State<TabBar> createState() => _TabBarState();
@@ -175,122 +170,108 @@ class TabBar extends StatefulWidget {
 enum DraggingState { idle, dragging, accepted }
 
 class _TabBarState extends State<TabBar> {
-  List<bool> hoveredInterTabZones = [];
+  List<bool> dragingZoneHovered = [];
+  int? tabCount;
   DraggingState draggingState = DraggingState.idle;
   int addedTabIndex = -1;
 
-  @override
-  void initState() {
-    super.initState();
-    updateHoveredInterTabZones();
-    widget.model.addListener(updateHoveredInterTabZones);
-  }
-
-  @override
-  void dispose() {
-    widget.model.removeListener(updateHoveredInterTabZones);
-    super.dispose();
-  }
-
-  void updateHoveredInterTabZones() {
-    setState(() {
-      hoveredInterTabZones = List.generate(widget.model.tabs.length + 1, (index) => false);
-    });
-  }
-
-  void onDragEnter(int index) {
-    setState(() => hoveredInterTabZones[index] = true);
-  }
-
-  void onDragExit(int index) {
-    setState(() => hoveredInterTabZones[index] = false);
-  }
-
-  void onDragAccept(int index, data) {
-    if (draggingState == DraggingState.dragging) {
-      draggingState = DraggingState.accepted;
-      addedTabIndex = index;
-    }
-    setState(() {
-      hoveredInterTabZones[index] = false;
-    });
-    widget.addTab(index, data);
+  TabDraggingZone buildTabDragZone(int index, {bool transparent = false}) {
+    return TabDraggingZone(
+      hovered: dragingZoneHovered[index],
+      hoveringColor: (transparent) ? Colors.transparent : null,
+      onDragEnter: () {
+        setState(() => dragingZoneHovered[index] = true);
+      },
+      onDragExit: () {
+        setState(() => dragingZoneHovered[index] = false);
+      },
+      onDragAccept: (data) {
+        if (draggingState == DraggingState.dragging) {
+          draggingState = DraggingState.accepted;
+          addedTabIndex = index;
+        }
+        setState(() {
+          dragingZoneHovered[index] = false;
+        });
+        context.read<TabbedViewModel>().insertTab(index, data);
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     SettingsModel settingsModel = InheritedModel.inheritFrom<SettingsModel>(context, aspect: 'tabBarBackgroundColor')!;
+    List<(String, Widget)> tabs = context.select<TabbedViewModel, List<(String, Widget)>>((TabbedViewModel model) => model.tabs);
+
+    if (tabCount == null || tabCount != tabs.length) {
+      setState(() {
+        tabCount = tabs.length;
+        dragingZoneHovered = List.generate(tabs.length + 1, (index) => false);
+      });
+    }
+
     return Container(
       color: settingsModel.tabBarBackgroundColor ?? Colors.transparent,
-      child: Row(
+      child: Stack(
         children: [
-          for (int i = 0; i < widget.model.tabs.length; i++) ...[
-            InterTabZone(
-              hovered: hoveredInterTabZones[i],
-              onDragEnter: () => onDragEnter(i),
-              onDragExit: () => onDragExit(i),
-              onDragAccept: (data) => onDragAccept(i, data),
-            ),
-            Stack(
-              children: [
-                GestureDetector(
-                  onTap: () => widget.model.selectTab(i),
-                  child: Tab(
-                    title: widget.model.tabs[i].$1,
-                    selected: widget.model.selectedTab == i,
-                    content: widget.model.tabs[i].$2,
-                    onClose: () => widget.removeTab(i),
-                    onDragStarted: () {
-                      draggingState = DraggingState.dragging;
-                    },
-                    onDragCompleted: () {
-                      if (draggingState == DraggingState.accepted && addedTabIndex < i) {
-                        i++;
-                      }
-                      draggingState = DraggingState.idle;
-                      widget.removeTab(i);
-                    },
-                  ),
-                ),
-                Positioned.fill(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: DraggingZone(
-                          onDragEnter: () => onDragEnter(i),
-                          onDragExit: () => onDragExit(i),
-                          onDragAccept: (data) => onDragAccept(i, data),
+          Row(
+            children: [
+              buildTabDragZone(0),
+              for (int i = 0; i < tabs.length; i++) ...[
+                Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: buildTabDragZone(i, transparent: true),
+                          ),
+                          Expanded(
+                            child: buildTabDragZone(i + 1, transparent: true),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IgnorePointer(
+                      ignoring: draggingState != DraggingState.idle,
+                      child: GestureDetector(
+                        onTap: () => context.read<TabbedViewModel>().selectTab(i),
+                        child: Selector<TabbedViewModel, int?>(
+                          selector: (context, TabbedViewModel model) => model.selectedTab,
+                          builder: (context, selectedTab, child) {
+                            return Tab(
+                              title: tabs[i].$1,
+                              selected: selectedTab == i,
+                              content: tabs[i].$2,
+                              onClose: () => context.read<TabbedViewModel>().removeTab(i),
+                              onDragStarted: () {
+                                setState(() {
+                                  draggingState = DraggingState.dragging;
+                                });
+                              },
+                              onDragCompleted: () {
+                                if (draggingState == DraggingState.accepted && addedTabIndex < i) {
+                                  i++;
+                                }
+                                setState(() {
+                                  draggingState = DraggingState.idle;
+                                });
+                                context.read<TabbedViewModel>().removeTab(i);
+                              },
+                            );
+                          },
                         ),
                       ),
-                      Expanded(
-                        child: DraggingZone(
-                          onDragEnter: () => onDragEnter(i + 1),
-                          onDragExit: () => onDragExit(i + 1),
-                          onDragAccept: (data) => onDragAccept(i + 1, data),
-                        ),
-                      ),
-                    ],
-                  ),
+                    )
+                  ],
                 ),
+                buildTabDragZone(i + 1),
               ],
-            ),
-          ],
-          InterTabZone(
-            hovered: hoveredInterTabZones[widget.model.tabs.length],
-            onDragEnter: () => onDragEnter(widget.model.tabs.length),
-            onDragExit: () => onDragExit(widget.model.tabs.length),
-            onDragAccept: (data) => onDragAccept(widget.model.tabs.length, data),
-          ),
-          Expanded(
-            child: SizedBox(
-              height: 30,
-              child: DraggingZone(
-                onDragEnter: () => onDragEnter(widget.model.tabs.length),
-                onDragExit: () => onDragExit(widget.model.tabs.length),
-                onDragAccept: (data) => onDragAccept(widget.model.tabs.length, data),
+              Expanded(
+                child: buildTabDragZone(tabs.length, transparent: true),
               ),
-            ),
-          ),
+            ],
+          )
         ],
       ),
     );
@@ -424,42 +405,40 @@ class TabbedView extends StatefulWidget {
 class _TabbedViewState extends State<TabbedView> {
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      key: ObjectKey(widget.model.hashCode), // To prevent exchanges between states and widget ?
-      listenable: widget.model,
-      builder: (context, child) {
+    return ChangeNotifierProvider.value(
+      value: widget.model,
+      child: Consumer<TabbedViewModel>(builder: (context, model, child) {
         return Column(
           children: [
-            TabBar(
-              model: widget.model,
-              removeTab: (int index) => widget.model.removeTab(index),
-              addTab: (int index, (String, Widget) data) => widget.model.insertTab(index, data),
-            ),
+            const TabBar(),
             Expanded(
               child: ContentView(
                 onDragAccept: (ContentViewZone zone, (String, Widget) data) {
                   switch (zone) {
                     case ContentViewZone.center:
-                      widget.model.addTab(data);
+                      model.addTab(data);
                     case ContentViewZone.left:
-                      widget.controller.addTabLeftOf(widget.model, data);
+                      widget.controller.addTabLeftOf(model, data);
                     case ContentViewZone.right:
-                      widget.controller.addTabRightOf(widget.model, data);
+                      widget.controller.addTabRightOf(model, data);
                     case ContentViewZone.top:
-                      widget.controller.addTabTopOf(widget.model, data);
+                      widget.controller.addTabTopOf(model, data);
                     case ContentViewZone.bottom:
-                      widget.controller.addTabBottomOf(widget.model, data);
+                      widget.controller.addTabBottomOf(model, data);
                     default:
                   }
                 },
-                child: (widget.model.selectedTab != null && widget.model.tabs.isNotEmpty)
-                    ? widget.model.tabs[widget.model.selectedTab!].$2
+                child: (model.selectedTab != null && model.tabs.isNotEmpty)
+                    ? IndexedStack(
+                        index: model.selectedTab,
+                        children: model.tabs.map((tab) => tab.$2).toList(),
+                      )
                     : Center(child: Text("No opened tab")),
               ),
             ),
           ],
         );
-      },
+      }),
     );
   }
 }
