@@ -33,7 +33,7 @@ class MultipleTabbedViewController {
     };
   }
 
-  void addTabInCurrentView((String, Widget) tab) {
+  void addTabInCurrentView(TabModel tab) {
     _currentView ??= _getFirstView();
     _currentView!.addTab(tab);
   }
@@ -50,11 +50,11 @@ class MultipleTabbedViewController {
     // TODO
   }
 
-  void moveTabToNewView((String, Widget) tab, MultipleTabbedViewControllerViewZone zone) {
+  void moveTabToNewView(TabModel tab, MultipleTabbedViewControllerViewZone zone) {
     // TODO: A utiliser dans le cas du drop sur zone bleu
   }
 
-  void addTabLeftOf(TabbedViewModel reference, (String, Widget) tab) {
+  void addTabLeftOf(TabbedViewModel reference, TabModel tab) {
     ParentViewModel? savedParent = reference._parent;
     if (savedParent is MultipleTabbedViewRowModel) {
       savedParent.insertBefore(reference, TabbedViewModel([tab]));
@@ -71,7 +71,7 @@ class MultipleTabbedViewController {
     }
   }
 
-  void addTabRightOf(TabbedViewModel reference, (String, Widget) tab) {
+  void addTabRightOf(TabbedViewModel reference, TabModel tab) {
     ParentViewModel? savedParent = reference._parent;
     if (savedParent is MultipleTabbedViewRowModel) {
       savedParent.insertAfter(reference, TabbedViewModel([tab]));
@@ -88,7 +88,7 @@ class MultipleTabbedViewController {
     }
   }
 
-  void addTabTopOf(TabbedViewModel reference, (String, Widget) tab) {
+  void addTabTopOf(TabbedViewModel reference, TabModel tab) {
     ParentViewModel? savedParent = reference._parent;
     if (savedParent is MultipleTabbedViewColumnModel) {
       savedParent.insertBefore(reference, TabbedViewModel([tab]));
@@ -105,7 +105,7 @@ class MultipleTabbedViewController {
     }
   }
 
-  void addTabBottomOf(TabbedViewModel reference, (String, Widget) tab) {
+  void addTabBottomOf(TabbedViewModel reference, TabModel tab) {
     ParentViewModel? savedParent = reference._parent;
     if (savedParent is MultipleTabbedViewColumnModel) {
       savedParent.insertAfter(reference, TabbedViewModel([tab]));
@@ -120,5 +120,20 @@ class MultipleTabbedViewController {
         savedParent.replaceChild(newColumn);
       }
     }
+  }
+
+  void setModifiedState(GlobalKey key, bool modified) {
+    void internalSetModifiedState(BaseViewModel model) {
+      switch (model) {
+        case MultipleTabbedViewModel parent:
+          internalSetModifiedState(parent._child);
+        case MultipleChildrenParentViewModel parent:
+          parent._children.forEach(internalSetModifiedState);
+        case TabbedViewModel tabbedView:
+          tabbedView.setModifiedState(key, modified);
+      }
+    }
+
+    internalSetModifiedState(_model);
   }
 }

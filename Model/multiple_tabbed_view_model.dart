@@ -1,5 +1,53 @@
 part of '../View/multiple_tabbed_view.dart';
 
+class TabModel with ChangeNotifier {
+  String _title;
+  Widget _widget;
+  bool _modified = false;
+
+  TabModel(this._title, this._widget);
+
+  String get title => _title;
+  Widget get widget => _widget;
+  bool get modified => _modified;
+
+  set title(String title) {
+    if (_title != title) {
+      _title = title;
+      notifyListeners();
+    }
+  }
+
+  set widget(Widget widget) {
+    if (_widget != widget) {
+      _widget = widget;
+      notifyListeners();
+    }
+  }
+
+  set modified(bool modified) {
+    if (_modified != modified) {
+      _modified = modified;
+      notifyListeners();
+    }
+  }
+
+  @override
+  String toString() {
+    return 'TabModel(title: $_title, modified: $_modified, widget: $_widget)';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+
+    return other is TabModel && other._title == _title && other._modified == _modified && other._widget == _widget;
+  }
+
+  @override
+  int get hashCode => _title.hashCode ^ _modified.hashCode ^ _widget.hashCode;
+}
+
 sealed class BaseViewModel with ChangeNotifier {
   ParentViewModel? _parent;
 }
@@ -82,14 +130,14 @@ class MultipleTabbedViewRowModel extends MultipleChildrenParentViewModel {
 }
 
 class TabbedViewModel extends BaseViewModel {
-  UnmodifiableListView<(String, Widget)> _tabs;
+  UnmodifiableListView<TabModel> _tabs;
   int? _selectedTab;
 
-  TabbedViewModel(List<(String, Widget)> tabs, {int selectedTab = 0})
+  TabbedViewModel(List<TabModel> tabs, {int selectedTab = 0})
       : _tabs = UnmodifiableListView(tabs),
         _selectedTab = selectedTab;
 
-  UnmodifiableListView<(String, Widget)> get tabs => _tabs;
+  UnmodifiableListView<TabModel> get tabs => _tabs;
   int? get selectedTab => _selectedTab;
 
   void selectTab(int index) {
@@ -99,13 +147,13 @@ class TabbedViewModel extends BaseViewModel {
     }
   }
 
-  void addTab((String title, Widget widget) tab) {
+  void addTab(TabModel tab) {
     _tabs = UnmodifiableListView([..._tabs, tab]);
     _selectedTab = _tabs.length - 1;
     notifyListeners();
   }
 
-  void insertTab(int index, (String title, Widget widget) tab) {
+  void insertTab(int index, TabModel tab) {
     if (index >= 0 && index <= _tabs.length) {
       _tabs = UnmodifiableListView([..._tabs.slice(0, index), tab, ..._tabs.slice(index)]);
       _selectedTab = index;
@@ -142,6 +190,15 @@ class TabbedViewModel extends BaseViewModel {
       (_parent as MultipleChildrenParentViewModel).remove(this);
     } else {
       notifyListeners();
+    }
+  }
+
+  void setModifiedState(GlobalKey key, bool modified) {
+    for (int i = 0; i < _tabs.length; i++) {
+      if ((_tabs[i].widget.key == key) && (_tabs[i].modified != modified)) {
+        _tabs[i].modified = modified;
+        break;
+      }
     }
   }
 }
